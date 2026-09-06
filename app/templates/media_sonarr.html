@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Shows · {{ inst.name }}{% endblock %}
+{% block content %}
+<a class="back" href="/instances/{{ inst.id }}">← {{ inst.name }}</a>
+<h1>Shows</h1>
+<p class="muted">Default for new shows: <strong>{{ inst.default_new_item_flag }}</strong>. Seasons and episodes <em>inherit</em> their parent's flag unless you override them individually — expand a show to drill down.</p>
+
+{% if error %}
+<p class="muted">Couldn't load the show list ({{ error }}). Check the instance's connection.</p>
+{% else %}
+
+<input type="text" id="filter" placeholder="Filter by show title…" onkeyup="filterShows()" style="margin-bottom:1rem; width:100%; max-width:24rem;">
+
+<div id="showTree">
+{% for show in shows %}
+  <details class="tree-node show-node">
+    <summary class="tree-row">
+      <span class="tree-title">{{ show.title }}</span>
+      <span class="muted">{{ show.year or "" }}</span>
+      <span class="pill {% if show.state == 'scan' %}on{% elif show.state == 'mixed' %}warn{% else %}off{% endif %}">{{ show.state }}</span>
+      {% if show.media_item_id %}
+      <form method="post" action="/instances/{{ inst.id }}/media/{{ show.media_item_id }}/flag" onchange="this.submit()" onclick="event.stopPropagation()">
+        <select name="flag" onclick="event.stopPropagation()">
+          <option value="inherit" {% if not show.is_override %}selected{% endif %}>Inherit (default: {{ inst.default_new_item_flag }})</option>
+          <option value="scan" {% if show.is_override and show.flag == 'scan' %}selected{% endif %}>Scan</option>
+          <option value="ignore" {% if show.is_override and show.flag == 'ignore' %}selected{% endif %}>Ignore</option>
+        </select>
+      </form>
+      {% else %}
+      <span class="muted">(run a scan to enable controls)</span>
+      {% endif %}
+    </summary>
+
+    <div class="tree-children">
+    {% for season in show.seasons %}
+      <details class="tree-node season-node">
+        <summary class="tree-row">
+          <span class="tree-title">Season {{ season.season_number }}</span>
+          <span class="pill {% if season.state == 'scan' %}on{% elif season.state == 'mixed' %}warn{% else %}off{% endif %}">{{ season.state }}</span>
+          {% if not season.override %}<span class="muted">(inherited)</span>{% endif %}
+          <form method="post" action="/instances/{{ inst.id }}/season-flag" onchange="this.submit()" onclick="event.stopPropagation()">
+            <input type="hidden" name="series_external_id" value="{{ show.external_id }}">
+            <input type="hidden" name="season_number" value="{{ season.season_number }}">
+            <select name="flag" onclick="event.stopPropagation()">
+              <option value="inherit" {% if not season.override %}selected{% endif %}>Inherit (show: {{ show.flag }})</option>
+              <option value="scan" {% if season.override == 'scan' %}selected{% endif %}>Scan</option>
+              <option value="ignore" {% if season.override == 'ignore' %}selected{% endif %}>Ignore</option>
+            </select>
+          </form>
+        </summary>
+
+        <div class="tree-children">
+        {% for ep in season.episodes %}
+          <div class="tree-row ep-row">
+            <span class="tree-title">Episode {{ ep.episode_number }}</span>
+            <span class="muted">{{ ep.title }}</span>
+            <span class="muted">{{ (ep.size_bytes / 1024 / 1024) | round(0) | int }} MB · {{ ep.quality_name }}</span>
+            <span class="pill {% if ep.effective == 'scan' %}on{% else %}off{% endif %}">{{ ep.effective }}</span>
+            {% if not ep.override %}<span class="muted">(inherited)</span>{% endif %}
+            <form method="post" action="/instances/{{ inst.id }}/episode-flag" onchange="this.submit()">
+              <input type="hidden" name="series_external_id" value="{{ show.external_id }}">
+              <input type="hidden" name="season_number" value="{{ season.season_number }}">
+              <input type="hidden" name="episode_number" value="{{ ep.episode_number }}">
+              <select name="flag">
+                <option value="inherit" {% if not ep.override %}selected{% endif %}>Inherit (season: {{ season.effective }})</option>
+                <option value="scan" {% if ep.override == 'scan' %}selected{% endif %}>Scan</option>
+                <option value="ignore" {% if ep.override == 'ignore' %}selected{% endif %}>Ignore</option>
+              </select>
+            </form>
+          </div>
+        {% endfor %}
+        </div>
+      </details>
+    {% endfor %}
+    </div>
+  </details>
+{% endfor %}
+</div>
+
+<script>
+function filterShows() {
+  const q = document.getElementById('filter').value.toLowerCase();
+  document.querySelectorAll('#showTree > .show-node').forEach(node => {
+    const title = node.querySelector('.tree-title').textContent.toLowerCase();
+    node.style.display = title.includes(q) ? '' : 'none';
+  });
+}
+</script>
+{% endif %}
+{% endblock %}

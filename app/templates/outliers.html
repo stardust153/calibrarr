@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Outliers · {{ inst.name }}{% endblock %}
+{% block content %}
+<a class="back" href="/instances/{{ inst.id }}">← {{ inst.name }}</a>
+<h1>Outliers</h1>
+<p class="muted">Files whose size/bitrate falls outside their quality tier's "normal core" get flagged. The core starts as the standard Q1/Q3 middle 50%, then grows outward: a file just past either edge gets absorbed if the gap to it is smaller than that core's standard deviation plus its mean absolute deviation, and the core's stats get recomputed each time it grows — repeating until nothing more gets absorbed. Anything left outside is an outlier. Larger pools naturally end up with tighter gaps between adjacent files, so this widens the effective tolerance automatically as your library grows, without a fixed formula. "Feeds min/max" shows the actual smallest/largest <em>non-outlier</em> values that fed the buffered calculation — that range is wider than "Normal range" on purpose, since it has to cover every legitimate file, not just the core.</p>
+
+{% if outliers %}
+<table class="list">
+  <thead><tr><th>Item</th><th>File</th><th>Tier</th><th>Codec</th><th>Bitrate</th><th>Tier median</th><th>Normal range</th><th>Feeds min/max</th><th></th></tr></thead>
+  <tbody>
+  {% for o in outliers %}
+    <tr>
+      <td>{{ o.media_title }}</td>
+      <td class="muted">{{ o.file_title }}</td>
+      <td>{{ o.quality_name }}</td>
+      <td>{% if o.video_codec %}<span class="pill {% if o.video_codec|upper in ['AV1'] %}warn{% else %}off{% endif %}">{{ o.video_codec }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td><strong>{{ o.bitrate_mb_min }}</strong> MB/min</td>
+      <td class="muted">{{ o.tier_median }} MB/min</td>
+      <td class="muted">{{ o.tier_low_bound }} – {{ o.tier_high_bound }}</td>
+      <td class="muted">{{ o.tier_inlier_min }} – {{ o.tier_inlier_max }}</td>
+      <td>
+        <form method="post" action="/outliers/{{ o.id }}/dismiss" style="display:inline">
+          <button type="submit" class="muted-btn">Dismiss</button>
+        </form>
+        <form method="post" action="/outliers/{{ o.id }}/set-ignore" style="display:inline">
+          <button type="submit" class="danger">Set to ignore</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="muted"><strong>Dismiss</strong> stops flagging this file <em>and</em> lets it directly define the tier's min/max/preferred going forward — it's treated as fully legitimate, not just tolerated. <strong>Set to ignore</strong> excludes the {{ "episode" if inst.type == "sonarr" else "movie" }} entirely, so it no longer counts toward the calculation at all (reversible on the <a href="/instances/{{ inst.id }}/media">Movies/Shows</a> page).</p>
+{% else %}
+<p class="muted">No outliers detected on the last scan.</p>
+{% endif %}
+
+{% if dismissed %}
+<details style="margin-top:1.5rem;" open>
+  <summary style="cursor:pointer; color:var(--muted);">Previously dismissed ({{ dismissed|length }})</summary>
+  <form method="post" action="/instances/{{ inst.id }}/outliers/bulk-undismiss" style="margin-top:.5rem;">
+    <div style="display:flex; align-items:center; gap:1rem; margin-bottom:.5rem;">
+      <button type="submit">Un-dismiss selected</button>
+      <label style="display:inline-flex; align-items:center; gap:.4rem; font-size:.85rem; color:var(--muted); cursor:pointer;">
+        <input type="checkbox" id="selectAllDismissed" onclick="document.querySelectorAll('.dismiss-cb').forEach(cb => cb.checked = this.checked)">
+        Select all
+      </label>
+    </div>
+    <table class="list">
+      <thead><tr><th></th><th>Item</th><th>File</th><th>Tier</th><th>Codec</th><th>Bitrate</th><th></th></tr></thead>
+      <tbody>
+      {% for o in dismissed %}
+        <tr>
+          <td><input type="checkbox" class="dismiss-cb" name="outlier_ids" value="{{ o.id }}"></td>
+          <td>{{ o.media_title }}</td>
+          <td class="muted">{{ o.file_title }}</td>
+          <td>{{ o.quality_name }}</td>
+          <td>{% if o.video_codec %}<span class="muted">{{ o.video_codec }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td><strong>{{ o.bitrate_mb_min }}</strong> MB/min</td>
+          <td>
+            <button type="submit" formaction="/outliers/{{ o.id }}/undismiss" class="muted-btn">Un-dismiss</button>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

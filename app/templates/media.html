@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Media · {{ inst.name }}{% endblock %}
+{% block content %}
+<a class="back" href="/instances/{{ inst.id }}">← {{ inst.name }}</a>
+<h1>Movies / Shows</h1>
+<p class="muted">Default for new items: <strong>{{ inst.default_new_item_flag }}</strong>. Items marked "ignore" are excluded from quality-definition calculations — Sonarr/Radarr itself is unaffected.</p>
+
+<input type="text" id="filter" placeholder="Filter by title…" onkeyup="filterRows()" style="margin-bottom:1rem; width:100%; max-width:24rem;">
+
+<table class="list" id="mediaTable">
+  <thead><tr><th>Title</th><th>Year</th><th>Files</th><th>Flag</th><th></th></tr></thead>
+  <tbody>
+  {% for mi in items %}
+    <tr>
+      <td>{{ mi.title }}</td>
+      <td class="muted">{{ mi.year or "" }}</td>
+      <td class="muted">{{ mi.file_count }}</td>
+      <td><span class="pill {% if mi.flag == 'scan' %}on{% else %}off{% endif %}">{{ mi.flag }}</span>{% if mi.is_override %} <span class="muted">(manual)</span>{% endif %}</td>
+      <td>
+        <form method="post" action="/instances/{{ inst.id }}/media/{{ mi.id }}/flag" style="display:inline">
+          <input type="hidden" name="flag" value="{{ 'ignore' if mi.flag == 'scan' else 'scan' }}">
+          <button type="submit">Set to {{ 'ignore' if mi.flag == 'scan' else 'scan' }}</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<script>
+function filterRows() {
+  const q = document.getElementById('filter').value.toLowerCase();
+  document.querySelectorAll('#mediaTable tbody tr').forEach(row => {
+    row.style.display = row.children[0].textContent.toLowerCase().includes(q) ? '' : 'none';
+  });
+}
+</script>
+{% endblock %}

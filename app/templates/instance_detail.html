@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}{{ inst.name }} · Calibrarr{% endblock %}
+{% block content %}
+<a class="back" href="/instances">← All instances</a>
+<h1>{{ inst.name }} <span class="badge {{ inst.type }}">{{ inst.type }}</span></h1>
+<p class="muted">{{ inst.base_url }} — connection: <strong>{{ conn_status }}</strong>{% if inst.last_scan_at %} — last scan: {{ inst.last_scan_at.strftime("%Y-%m-%d %H:%M UTC") }} ({{ inst.last_scan_status }}){% endif %}</p>
+
+<nav class="subnav">
+  <a href="/instances/{{ inst.id }}/media">Movies/Shows ({{ media_count }})</a>
+  <a href="/instances/{{ inst.id }}/queue">Review queue {% if pending_count %}<span class="pill warn">{{ pending_count }}</span>{% endif %}</a>
+  <a href="/instances/{{ inst.id }}/outliers">Outliers {% if outlier_count %}<span class="pill warn">{{ outlier_count }}</span>{% endif %}</a>
+  <form method="post" action="/instances/{{ inst.id }}/scan-now" style="display:inline">
+    <button type="submit">Run scan now</button>
+  </form>
+</nav>
+
+<section class="card">
+  <h2>Settings for this instance</h2>
+  <form method="post" action="/instances/{{ inst.id }}/settings">
+    <div class="row">
+      <label>Auto-apply calculated quality definitions
+        <select name="auto_apply">
+          <option value="true" {% if inst.auto_apply %}selected{% endif %}>On — push changes immediately</option>
+          <option value="false" {% if not inst.auto_apply %}selected{% endif %}>Off — queue for review</option>
+        </select>
+      </label>
+      <label>Default flag for new movies/shows
+        <select name="default_new_item_flag">
+          <option value="scan" {% if inst.default_new_item_flag == "scan" %}selected{% endif %}>scan</option>
+          <option value="ignore" {% if inst.default_new_item_flag == "ignore" %}selected{% endif %}>ignore</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <label>Buffer % (over max / under min)<input type="number" step="0.5" min="0" name="buffer_pct" value="{{ inst.buffer_pct }}"></label>
+      <label>Scan interval (minutes)<input type="number" min="15" name="scan_interval_minutes" value="{{ inst.scan_interval_minutes }}"></label>
+      <label>Min sample size per tier<input type="number" min="1" name="min_sample_size" value="{{ inst.min_sample_size }}"></label>
+    </div>
+    <p class="muted" style="margin: -.5rem 0 .5rem;">Tiers with fewer scan-eligible files than this are skipped entirely. Above it, the margin stays wider the closer a tier is to this number, and settles to normal by the time it has 5x this many samples.</p>
+    <button type="submit">Save settings</button>
+  </form>
+  <form method="post" action="/instances/{{ inst.id }}/delete" onsubmit="return confirm('Remove this instance from Calibrarr? (Sonarr/Radarr itself is untouched.)')">
+    <button type="submit" class="danger">Remove instance</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Quality definitions</h2>
+  {% if tiers %}
+  <table class="list">
+    <thead><tr><th>Tier</th><th>Live min/max</th><th>Live preferred</th><th>Last calculated</th><th>Samples / core / margin</th><th>Tier buffer %</th><th>Override buffer %</th></tr></thead>
+    <tbody>
+    {% for t in tiers %}
+      <tr>
+        <td>{{ t.name }}</td>
+        <td>{{ t.min }} – {{ t.max }} MB/min</td>
+        <td>{{ t.preferred if t.preferred is not none else "—" }}</td>
+        {% if t.calc %}
+        <td class="muted">{{ t.calc.calculated_min }} – {{ t.calc.calculated_max }}{% if t.calc.calculated_preferred is not none %} (pref {{ t.calc.calculated_preferred }}){% endif %}</td>
+        <td class="muted">{{ t.calc.sample_count }} total, {{ t.calc.core_size if t.calc.core_size is not none else "—" }} in core, {{ t.calc.leniency }}x min/max margin</td>
+        {% else %}
+        <td class="muted">not yet scanned</td>
+        <td class="muted">—</td>
+        {% endif %}
+        <td>{{ t.buffer_pct }}%{% if t.override %} <span class="pill on">custom</span>{% endif %}</td>
+        <td>
+          <form method="post" action="/instances/{{ inst.id }}/tier-override" style="display:flex; gap:.4rem;">
+            <input type="hidden" name="quality_id" value="{{ t.quality_id }}">
+            <input type="number" step="0.5" min="0" name="buffer_pct" value="{{ t.buffer_pct }}" style="width:5rem">
+            <button type="submit">Set</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted">"Live" is what's currently set in {{ inst.type|capitalize }}. "Last calculated" is what the most recent scan computed for that tier — shown even when it matched Live and so never queued a change. The new min/max is anchored to the tier's own smallest/largest legitimate file (not the 25th/75th percentile), padded by a margin based on the core's standard deviation (floored at ~5% of the median) — that avoids undershooting the max just because your biggest files sit above Q3, which is normal, not necessarily an outlier. This margin is independent of the outlier-detection method below, so it won't change just because more/fewer files get flagged. "In core" is how many of the tier's files count as normal for outlier-detection purposes (see the Outliers page for how that's decided).</p>
+  {% else %}
+  <p class="muted">Couldn't load quality definitions — check the connection above.</p>
+  {% endif %}
+</section>
+{% endblock %}

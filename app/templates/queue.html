@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Review queue · {{ inst.name }}{% endblock %}
+{% block content %}
+<a class="back" href="/instances/{{ inst.id }}">← {{ inst.name }}</a>
+<h1>Review queue</h1>
+<p class="muted">Auto-apply is {{ "ON" if inst.auto_apply else "OFF" }} for this instance{% if not inst.auto_apply %} — calculated changes wait here until you approve them{% endif %}.</p>
+
+{% if queue %}
+<form method="post" action="/instances/{{ inst.id }}/queue/clear" onsubmit="return confirm('Clear the entire queue for this instance? This removes pending and historical entries alike.')" style="margin-bottom:1rem;">
+  <button type="submit" class="danger">Clear queue</button>
+</form>
+
+<table class="list">
+  <thead><tr><th>Tier</th><th>Min (old → new)</th><th>Max (old → new)</th><th>Preferred (old → new)</th><th>Samples</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for q in queue %}
+    <tr>
+      <td>{{ q.quality_name }}</td>
+      <td>{{ q.old_min }} → <strong>{{ q.new_min }}</strong></td>
+      <td>{{ q.old_max }} → <strong>{{ q.new_max }}</strong></td>
+      <td>{% if q.new_preferred is not none %}{{ q.old_preferred }} → <strong>{{ q.new_preferred }}</strong>{% else %}—{% endif %}</td>
+      <td class="muted">{{ q.sample_count }}</td>
+      <td><span class="pill {% if q.status == 'pending' %}warn{% elif 'applied' in q.status %}on{% else %}off{% endif %}">{{ q.status }}</span></td>
+      <td>
+        {% if q.status == "pending" %}
+        <form method="post" action="/queue/{{ q.id }}/approve" style="display:inline"><button type="submit">Approve</button></form>
+        <form method="post" action="/queue/{{ q.id }}/reject" style="display:inline"><button type="submit" class="danger">Reject</button></form>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">Nothing here yet — run a scan to generate proposed changes.</p>
+{% endif %}
+{% endblock %}

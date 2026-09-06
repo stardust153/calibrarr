@@ -1,0 +1,9 @@
+services:
+  calibrarr:
+    build: .
+    container_name: calibrarr
+    ports:
+      - "8730:8730"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
