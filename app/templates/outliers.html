@@ -31,19 +31,19 @@
   {% endfor %}
   </tbody>
 </table>
-<p class="muted"><strong>Dismiss</strong> stops flagging this file <em>and</em> lets it directly define the tier's min/max/preferred going forward — it's treated as fully legitimate, not just tolerated. <strong>Set to ignore</strong> excludes the {{ "episode" if inst.type == "sonarr" else "movie" }} entirely, so it no longer counts toward the calculation at all (reversible on the <a href="/instances/{{ inst.id }}/media">Movies/Shows</a> page).</p>
+<p class="muted"><strong>Dismiss</strong> stops flagging this file and lets it define the tier's min/max. The tier is recalculated right away, and other files on that side which fit the new limit are cleared too. It applies to this exact file: a replacement is checked fresh. <strong>Set to ignore</strong> excludes the {{ "episode" if inst.type == "sonarr" else "movie" }} entirely, so it no longer counts toward the calculation at all (reversible on the <a href="/instances/{{ inst.id }}/media">Movies/Shows</a> page).</p>
 {% else %}
 <p class="muted">No outliers detected on the last scan.</p>
 {% endif %}
 
 {% if dismissed %}
-<details style="margin-top:1.5rem;" open>
+<details style="margin-top:1.5rem;" data-key="dismissed" open>
   <summary style="cursor:pointer; color:var(--muted);">Previously dismissed ({{ dismissed|length }})</summary>
   <form method="post" action="/instances/{{ inst.id }}/outliers/bulk-undismiss" style="margin-top:.5rem;">
     <div style="display:flex; align-items:center; gap:1rem; margin-bottom:.5rem;">
       <button type="submit">Un-dismiss selected</button>
       <label style="display:inline-flex; align-items:center; gap:.4rem; font-size:.85rem; color:var(--muted); cursor:pointer;">
-        <input type="checkbox" id="selectAllDismissed" onclick="document.querySelectorAll('.dismiss-cb').forEach(cb => cb.checked = this.checked)">
+        <input type="checkbox" id="selectAllDismissed">
         Select all
       </label>
     </div>

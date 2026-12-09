@@ -8,9 +8,9 @@
   <thead><tr><th>Name</th><th>Type</th><th>URL</th><th>Auto-apply</th><th>Pending changes</th><th></th></tr></thead>
   <tbody>
   {% for inst in instances %}
-    <tr>
+    <tr{% if inst.unsupported %} class="unsupported"{% endif %}>
       <td><a href="/instances/{{ inst.id }}">{{ inst.name }}</a></td>
-      <td><span class="badge {{ inst.type }}">{{ inst.type }}</span></td>
+      <td><span class="badge {{ inst.type }}">{{ inst.type }}</span>{% if inst.unsupported %} <span class="pill off">v{{ inst.app_version }} not supported yet</span>{% endif %}</td>
       <td class="muted">{{ inst.base_url }}</td>
       <td>{% if inst.auto_apply %}<span class="pill on">on</span>{% else %}<span class="pill off">off (review)</span>{% endif %}</td>
       <td>
@@ -41,7 +41,7 @@
     </div>
     <div class="row">
       <label>Base URL<input type="text" name="base_url" placeholder="http://localhost:7878" required></label>
-      <label>API Key<input type="text" name="api_key" placeholder="found in Settings → General" required></label>
+      <label>API Key<input type="password" autocomplete="off" name="api_key" placeholder="found in Settings → General" required></label>
     </div>
     <button type="submit">Add instance</button>
   </form>

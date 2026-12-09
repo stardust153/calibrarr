@@ -5,13 +5,13 @@
 <h1>Movies / Shows</h1>
 <p class="muted">Default for new items: <strong>{{ inst.default_new_item_flag }}</strong>. Items marked "ignore" are excluded from quality-definition calculations — Sonarr/Radarr itself is unaffected.</p>
 
-<input type="text" id="filter" placeholder="Filter by title…" onkeyup="filterRows()" style="margin-bottom:1rem; width:100%; max-width:24rem;">
+<input type="text" id="filter" placeholder="Filter by title…" style="margin-bottom:1rem; width:100%; max-width:24rem;">
 
-<table class="list" id="mediaTable">
+<table class="list">
   <thead><tr><th>Title</th><th>Year</th><th>Files</th><th>Flag</th><th></th></tr></thead>
   <tbody>
   {% for mi in items %}
-    <tr>
+    <tr data-title="{{ mi.title }}">
       <td>{{ mi.title }}</td>
       <td class="muted">{{ mi.year or "" }}</td>
       <td class="muted">{{ mi.file_count }}</td>
@@ -27,12 +27,4 @@
   </tbody>
 </table>
 
-<script>
-function filterRows() {
-  const q = document.getElementById('filter').value.toLowerCase();
-  document.querySelectorAll('#mediaTable tbody tr').forEach(row => {
-    row.style.display = row.children[0].textContent.toLowerCase().includes(q) ? '' : 'none';
-  });
-}
-</script>
 {% endblock %}

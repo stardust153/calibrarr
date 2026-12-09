@@ -12,7 +12,9 @@
   <span class="tagline">quality-definition auto-tuning for Sonarr &amp; Radarr</span>
 </header>
 <main>
+{% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
 {% block content %}{% endblock %}
 </main>
+<script src="/static/app.js"></script>
 </body>
 </html>

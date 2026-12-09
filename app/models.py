@@ -17,6 +17,15 @@ class Instance(SQLModel, table=True):
     buffer_pct: float = 5.0                  # % over observed max / under observed min
     scan_interval_minutes: int = 1440        # periodic scan cadence
     min_sample_size: int = 3                 # minimum # of files in a quality tier before recalculating it
+    # Changes no bigger than this are ignored entirely.
+    min_diff_value: float = 0.5
+    min_diff_unit: str = "mbmin"             # "mbmin" or "pct"
+    # With auto_apply on, changes bigger than this wait for review instead.
+    review_threshold_value: float = 10.0
+    review_threshold_unit: str = "pct"       # "mbmin" or "pct"
+    # Last version reported by the app; `unsupported` blocks scans and writes.
+    app_version: Optional[str] = None
+    unsupported: bool = False
 
     last_scan_at: Optional[datetime] = None
     last_scan_status: Optional[str] = None
@@ -99,6 +108,10 @@ class ChangeQueueItem(SQLModel, table=True):
     status: str = "pending"  # pending, applied, rejected, auto_applied
     created_at: datetime = Field(default_factory=datetime.utcnow)
     resolved_at: Optional[datetime] = None
+    # statuses also include "reverted"
+    old_raw: Optional[str] = None   # JSON of the live values before the change (keeps null = unlimited)
+    note: Optional[str] = None      # why it was queued, or why applying failed
+    hidden: bool = False            # removed from the queue page, still kept as history
 
 
 class OutlierFlag(SQLModel, table=True):
@@ -120,3 +133,30 @@ class OutlierFlag(SQLModel, table=True):
     video_codec: Optional[str] = None        # e.g. "x264", "x265", "AV1" — helps explain why a file is big/small
     detected_at: datetime = Field(default_factory=datetime.utcnow)
     dismissed: bool = False
+    file_id: Optional[int] = None            # Sonarr/Radarr file id; a replaced file gets a new one
+
+
+class TierCeiling(SQLModel, table=True):
+    """Optional hard maximum (MB/min) for one quality tier."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    instance_id: int = Field(foreign_key="instance.id", index=True)
+    quality_id: int
+    max_size: float
+
+
+class CachedFile(SQLModel, table=True):
+    """The file list from the last full scan, so one tier can be recalculated
+    (and the Sonarr show tree drawn) without re-reading the whole library."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    instance_id: int = Field(foreign_key="instance.id", index=True)
+    media_external_id: int
+    file_id: int
+    file_title: str
+    size_bytes: int
+    runtime_minutes: float
+    quality_id: int = Field(index=True)
+    quality_name: str
+    season_number: Optional[int] = None
+    episode_number: Optional[int] = None
+    video_codec: Optional[str] = None
+    episodes_json: str = "[]"  # [[episode_number, title], ...]
