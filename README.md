@@ -37,15 +37,35 @@ dismissed — padded by a margin based on the core's spread, then your buffer %
 on top. This is deliberately independent of the outlier-detection margin, so
 widening what counts as "normal" doesn't also inflate the min/max range.
 
-**Preferred** (Radarr only — Sonarr's API doesn't currently expose it) is the
-mean of the plain fence-based core, unaffected by dismissed outliers.
+**Preferred** (set only where the app already has a preferred size) is the
+mean of the plain fence-based core, kept inside min/max.
 
 On the Outliers page:
-- **Dismiss** stops flagging a specific file again, but keeps it fully in the
-  pool — it can still define the min/max going forward. Reversible from the
-  "Previously dismissed" list.
-- **Set to ignore** excludes the episode/movie entirely from every
-  calculation. Reversible from the Movies/Shows page.
+- **Dismiss** stops flagging that exact file and lets it define the min/max.
+  The tier is recalculated right away, and other files on the same side that fit
+  inside the new limit are cleared too. A replacement file is checked fresh.
+- **Set to ignore** excludes the episode/movie from every calculation.
+  Reversible from the Movies/Shows page.
+
+## When a change is applied
+
+| Size of change | Auto-apply on | Auto-apply off |
+|---|---|---|
+| No larger than the minimum difference | Ignored | Ignored |
+| Up to the review threshold | Applied | Queued |
+| Over the review threshold | Queued | Queued |
+
+Both settings are per instance, in MB/min or %. If any of min, max or preferred
+is over the review threshold, the whole tier is queued. A percentage of zero (or
+of "unlimited") can't be computed, so those are queued too.
+
+- A **rejected** or **reverted** change isn't proposed again until the
+  calculation moves by more than the minimum difference, or you choose
+  **Allow again** on the History page.
+- **History** lists past changes. **Revert** restores the old values while the
+  live ones are still what that change wrote.
+- Each tier can have a **hard max**, applied from the next calculation. Values
+  are also limited to what the app accepts (Sonarr 1000, Radarr 2000 MB/min).
 
 For Sonarr, Movies/Shows is a fold-out Show → Season → Episode tree. Flags
 inherit downward (episode ← season ← show) unless overridden; setting a flag
@@ -54,7 +74,7 @@ at the show or season level clears every override beneath it.
 ## Running it
 
 ```bash
-git clone https://github.com/<your-username>/calibrarr.git
+git clone https://github.com/stardust153/calibrarr.git
 cd calibrarr
 docker compose up -d --build
 ```
@@ -69,26 +89,47 @@ externally.
 
 ### TrueNAS SCALE
 
-Since 24.10, TrueNAS SCALE apps run on plain Docker, so you can build locally
-without a registry:
-
-```bash
-# on the TrueNAS host, in the cloned project folder
-sudo docker build -t calibrarr:latest .
-```
-
-Then in the UI: **Apps → Discover Apps → ⋮ → Install via YAML**, using:
+Every merge to `main` publishes `ghcr.io/stardust153/calibrarr:latest`. After
+the first publish, check the package is public (GitHub → Packages → calibrarr →
+Package settings). Then **Apps → Discover Apps → ⋮ → Install via YAML**:
 
 ```yaml
 services:
   calibrarr:
-    image: calibrarr:latest
+    image: ghcr.io/stardust153/calibrarr:latest
     container_name: calibrarr
     ports:
       - "8730:8730"
+    environment:
+      - PUID=568
+      - PGID=568
     volumes:
       - /mnt/<pool>/apps/calibrarr/data:/data
     restart: unless-stopped
+```
+
+Already running a locally built `calibrarr:latest`? Back up the data folder,
+then change the `image:` line and keep the same `/data` volume.
+
+## Container user and reverse proxies
+
+- The app runs as `PUID:PGID` (default 1000:1000). On start it changes ownership
+  of `/data` to match; if that user still can't write there, it stays root and
+  logs a warning.
+- Form posts from other sites are blocked. If your reverse proxy rewrites the
+  `Host` header and saving fails with "Request blocked", set
+  `CALIBRARR_TRUSTED_HOSTS=calibrarr.example.com` (comma-separated).
+
+## Sonarr v5
+
+Not supported yet: v5 keeps size limits on quality profiles. v5 instances are
+grayed out and are neither scanned nor written to. Settings and flags are kept.
+
+## Development
+
+```bash
+pip install -r requirements-dev.txt
+pytest
 ```
 
 ## Using this alongside Recyclarr
@@ -111,7 +152,7 @@ already present. No manual migration needed.
 
 ## Notes / limitations
 
-- Quality definitions in Sonarr/Radarr are global lists (per quality tier),
+- In Radarr and Sonarr v4, quality definitions are global lists (per quality tier),
   not per quality-profile — that's the granularity this edits.
 - Custom Formats / scoring (the "prefer x265", "avoid CAM" side of things) is
   out of scope — pair this with Recyclarr/Profilarr/TRaSH Guides for that (see

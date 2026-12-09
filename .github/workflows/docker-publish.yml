@@ -1,0 +1,48 @@
+name: Test and publish image
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+      - name: Build the image and check that it starts
+        run: |
+          docker build -t calibrarr:ci .
+          mkdir -p ci-data && sudo chown root:root ci-data
+          docker run -d --name ci -p 8730:8730 -v "$PWD/ci-data:/data" calibrarr:ci
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8730/health && break; sleep 2; done
+          curl -fs http://127.0.0.1:8730/health || { docker logs ci; exit 1; }
+
+  publish:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:latest
+            ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
