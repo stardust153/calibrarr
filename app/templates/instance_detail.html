@@ -5,18 +5,24 @@
 <h1>{{ inst.name }} <span class="badge {{ inst.type }}">{{ inst.type }}</span></h1>
 <p class="muted">{{ inst.base_url }} — connection: <strong>{{ conn_status }}</strong>{% if inst.last_scan_at %} — last scan: {{ inst.last_scan_at.strftime("%Y-%m-%d %H:%M UTC") }} ({{ inst.last_scan_status }}){% endif %}</p>
 
-<nav class="subnav">
+{% if inst.unsupported %}
+<p class="notice">Sonarr {{ inst.app_version }} is not supported yet, so scans and changes are turned off for this instance. Its settings and flags are kept.</p>
+{% endif %}
+
+<nav class="subnav"{% if scanning %} data-scanning="/instances/{{ inst.id }}/status"{% endif %}>
   <a href="/instances/{{ inst.id }}/media">Movies/Shows ({{ media_count }})</a>
   <a href="/instances/{{ inst.id }}/queue">Review queue {% if pending_count %}<span class="pill warn">{{ pending_count }}</span>{% endif %}</a>
   <a href="/instances/{{ inst.id }}/outliers">Outliers {% if outlier_count %}<span class="pill warn">{{ outlier_count }}</span>{% endif %}</a>
-  <form method="post" action="/instances/{{ inst.id }}/scan-now" style="display:inline">
-    <button type="submit">Run scan now</button>
+  <a href="/instances/{{ inst.id }}/history">History</a>
+  <form method="post" action="/instances/{{ inst.id }}/scan-now">
+    <button type="submit"{% if scanning or inst.unsupported %} disabled{% endif %}>{{ "Scanning…" if scanning else "Run scan now" }}</button>
   </form>
 </nav>
 
 <section class="card">
   <h2>Settings for this instance</h2>
   <form method="post" action="/instances/{{ inst.id }}/settings">
+    <fieldset{% if inst.unsupported %} disabled{% endif %} style="border:0; padding:0; margin:0;">
     <div class="row">
       <label>Auto-apply calculated quality definitions
         <select name="auto_apply">
@@ -24,36 +30,78 @@
           <option value="false" {% if not inst.auto_apply %}selected{% endif %}>Off — queue for review</option>
         </select>
       </label>
+      <label class="review-threshold{% if not inst.auto_apply %} disabled{% endif %}">Review changes larger than
+        <span class="inline">
+          <input type="number" step="0.1" min="0" name="review_threshold_value" value="{{ inst.review_threshold_value }}"{% if not inst.auto_apply %} disabled{% endif %}>
+          <select name="review_threshold_unit"{% if not inst.auto_apply %} disabled{% endif %}>
+            <option value="pct" {% if inst.review_threshold_unit == "pct" %}selected{% endif %}>%</option>
+            <option value="mbmin" {% if inst.review_threshold_unit == "mbmin" %}selected{% endif %}>MB/min</option>
+          </select>
+        </span>
+      </label>
+      <label>Ignore changes no larger than
+        <span class="inline">
+          <input type="number" step="0.1" min="0" name="min_diff_value" value="{{ inst.min_diff_value }}">
+          <select name="min_diff_unit">
+            <option value="mbmin" {% if inst.min_diff_unit == "mbmin" %}selected{% endif %}>MB/min</option>
+            <option value="pct" {% if inst.min_diff_unit == "pct" %}selected{% endif %}>%</option>
+          </select>
+        </span>
+      </label>
+    </div>
+    <div class="row">
       <label>Default flag for new movies/shows
         <select name="default_new_item_flag">
           <option value="scan" {% if inst.default_new_item_flag == "scan" %}selected{% endif %}>scan</option>
           <option value="ignore" {% if inst.default_new_item_flag == "ignore" %}selected{% endif %}>ignore</option>
         </select>
       </label>
-    </div>
-    <div class="row">
-      <label>Buffer % (over max / under min)<input type="number" step="0.5" min="0" name="buffer_pct" value="{{ inst.buffer_pct }}"></label>
+      <label>Buffer % (over max / under min)<input type="number" step="0.5" min="0" max="100" name="buffer_pct" value="{{ inst.buffer_pct }}"></label>
       <label>Scan interval (minutes)<input type="number" min="15" name="scan_interval_minutes" value="{{ inst.scan_interval_minutes }}"></label>
       <label>Min sample size per tier<input type="number" min="1" name="min_sample_size" value="{{ inst.min_sample_size }}"></label>
     </div>
-    <p class="muted" style="margin: -.5rem 0 .5rem;">Tiers with fewer scan-eligible files than this are skipped entirely. Above it, the margin stays wider the closer a tier is to this number, and settles to normal by the time it has 5x this many samples.</p>
+    <p class="muted">Tiers with fewer scan-eligible files than the minimum sample size are skipped. Just above it, the min/max margin is wider, and settles by 5x that many samples.</p>
     <button type="submit">Save settings</button>
-  </form>
-  <form method="post" action="/instances/{{ inst.id }}/delete" onsubmit="return confirm('Remove this instance from Calibrarr? (Sonarr/Radarr itself is untouched.)')">
-    <button type="submit" class="danger">Remove instance</button>
+    </fieldset>
   </form>
 </section>
 
 <section class="card">
+  <h2>Connection</h2>
+  <form method="post" action="/instances/{{ inst.id }}/connection">
+    <div class="row">
+      <label>Name<input type="text" name="name" value="{{ inst.name }}" required></label>
+      <label>Base URL<input type="text" name="base_url" value="{{ inst.base_url }}" required></label>
+      <label>API key<input type="password" autocomplete="off" name="api_key" placeholder="leave blank to keep"></label>
+    </div>
+    <button type="submit">Save connection</button>
+  </form>
+  <form method="post" action="/instances/{{ inst.id }}/delete" style="margin-top:1rem" data-confirm="Remove “{{ inst.name }}”?
+
+This permanently deletes from Calibrarr:
+• its settings and API key
+• scan/ignore flags
+• buffer overrides and ceilings
+• dismissed outliers
+• calculations
+• queue and change history, including the old values needed to revert
+
+Limits already applied in {{ inst.type|capitalize }} stay as they are. This cannot be undone.">
+    <button type="submit" class="danger">Remove instance</button>
+  </form>
+</section>
+
+{% if not inst.unsupported %}
+<section class="card">
   <h2>Quality definitions</h2>
   {% if tiers %}
   <table class="list">
-    <thead><tr><th>Tier</th><th>Live min/max</th><th>Live preferred</th><th>Last calculated</th><th>Samples / core / margin</th><th>Tier buffer %</th><th>Override buffer %</th></tr></thead>
+    <thead><tr><th>Tier</th><th>Live min/max</th><th>Live preferred</th><th>Last calculated</th><th>Samples / core / margin</th><th>Tier buffer %</th><th>Override buffer %</th><th>Hard max (MB/min)</th></tr></thead>
     <tbody>
     {% for t in tiers %}
       <tr>
         <td>{{ t.name }}</td>
-        <td>{{ t.min }} – {{ t.max }} MB/min</td>
+        <td>{{ t.min if t.min is not none else 0 }} – {{ t.max if t.max is not none else "unlimited" }} MB/min</td>
         <td>{{ t.preferred if t.preferred is not none else "—" }}</td>
         {% if t.calc %}
         <td class="muted">{{ t.calc.calculated_min }} – {{ t.calc.calculated_max }}{% if t.calc.calculated_preferred is not none %} (pref {{ t.calc.calculated_preferred }}){% endif %}</td>
@@ -64,9 +112,17 @@
         {% endif %}
         <td>{{ t.buffer_pct }}%{% if t.override %} <span class="pill on">custom</span>{% endif %}</td>
         <td>
-          <form method="post" action="/instances/{{ inst.id }}/tier-override" style="display:flex; gap:.4rem;">
+          <form method="post" action="/instances/{{ inst.id }}/tier-override" class="inline">
             <input type="hidden" name="quality_id" value="{{ t.quality_id }}">
-            <input type="number" step="0.5" min="0" name="buffer_pct" value="{{ t.buffer_pct }}" style="width:5rem">
+            <input type="number" step="0.5" min="0" max="100" name="buffer_pct" value="{{ t.buffer_pct }}" style="width:5rem">
+            <button type="submit">Set</button>
+            {% if t.override %}<button type="submit" class="muted-btn" formaction="/instances/{{ inst.id }}/tier-override/remove">Reset</button>{% endif %}
+          </form>
+        </td>
+        <td>
+          <form method="post" action="/instances/{{ inst.id }}/tier-ceiling" class="inline">
+            <input type="hidden" name="quality_id" value="{{ t.quality_id }}">
+            <input type="number" step="0.1" min="1" max="{{ size_limit }}" name="max_size" value="{{ t.ceiling if t.ceiling is not none else '' }}" placeholder="none" style="width:5.5rem">
             <button type="submit">Set</button>
           </form>
         </td>
@@ -79,4 +135,5 @@
   <p class="muted">Couldn't load quality definitions — check the connection above.</p>
   {% endif %}
 </section>
+{% endif %}
 {% endblock %}

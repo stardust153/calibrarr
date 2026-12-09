@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}History · {{ inst.name }}{% endblock %}
+{% block content %}
+<a class="back" href="/instances/{{ inst.id }}">← {{ inst.name }}</a>
+<h1>Change history</h1>
+<p class="muted"><strong>Revert</strong> writes the old values back while the live values are still the ones that change set. Rejected and reverted values aren't proposed again until the calculation moves by more than your minimum difference, or you choose <strong>Allow again</strong>.</p>
+
+{% if changes %}
+<table class="list">
+  <thead><tr><th>When (UTC)</th><th>Tier</th><th>Min (old → new)</th><th>Max (old → new)</th><th>Preferred (old → new)</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for q in changes %}
+    <tr>
+      <td class="muted">{{ q.resolved_at.strftime("%Y-%m-%d %H:%M") if q.resolved_at else "—" }}</td>
+      <td>{{ q.quality_name }}</td>
+      <td>{{ q.old_min }} → {{ q.new_min }}</td>
+      <td>{{ q.old_max or "unlimited" }} → {{ q.new_max }}</td>
+      <td>{% if q.new_preferred is not none %}{{ q.old_preferred }} → {{ q.new_preferred }}{% else %}—{% endif %}</td>
+      <td><span class="pill {% if 'applied' in q.status %}on{% else %}off{% endif %}">{{ q.status }}</span></td>
+      <td>
+        {% if q.status in ["applied", "auto_applied"] %}
+        <form method="post" action="/queue/{{ q.id }}/revert" data-confirm="Write the old values for {{ q.quality_name }} back to {{ inst.type|capitalize }}?"><button type="submit" class="muted-btn">Revert</button></form>
+        {% elif q.status in ["rejected", "reverted"] %}
+        <form method="post" action="/queue/{{ q.id }}/allow-again"><button type="submit" class="muted-btn">Allow again</button></form>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No applied or rejected changes yet.</p>
+{% endif %}
+{% endblock %}

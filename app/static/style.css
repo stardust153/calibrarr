@@ -49,3 +49,29 @@ button:hover { opacity: .88; }
 .ep-row:first-child { border-top: none; }
 select { cursor: pointer; }
 
+
+.notice { background: var(--panel); border: 1px solid var(--warn); border-radius: 8px; padding: .7rem 1rem; margin-bottom: 1rem; }
+.toast { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); max-width: min(30rem, 92vw);
+  background: var(--panel); border: 1px solid var(--danger); border-radius: 8px; padding: .7rem 1rem; z-index: 10; }
+tr.unsupported { opacity: .5; }
+.review-threshold.disabled { opacity: .4; }
+button:disabled { opacity: .4; cursor: default; }
+.inline { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+.subnav { flex-wrap: wrap; }
+
+/* narrow screens: each table row becomes a card */
+@media (max-width: 700px) {
+  header { flex-wrap: wrap; padding: .8rem 1rem; }
+  main { padding: 1rem .75rem; }
+  .card { padding: .9rem; }
+  .row { flex-direction: column; gap: .75rem; }
+  .row input, .row select { width: 100%; }
+  table.list, table.list tbody, table.list tr, table.list td { display: block; width: 100%; }
+  table.list thead { display: none; }
+  table.list tr { border: 1px solid var(--border); border-radius: 8px; margin-bottom: .6rem; padding: .3rem 0; }
+  table.list td { border: none; padding: .25rem .7rem; overflow-wrap: anywhere; }
+  table.list td[data-label]:not([data-label=""])::before { content: attr(data-label) ": "; color: var(--muted); font-size: .75rem; }
+  input, select, button { min-height: 2.4rem; font-size: 1rem; }
+  input[type="checkbox"] { min-height: 0; }
+  .tree-children { padding: 0 .3rem .4rem .6rem; }
+}
