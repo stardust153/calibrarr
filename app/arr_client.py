@@ -4,7 +4,7 @@ Both apps share (almost) the same shape for quality definitions, and a close
 enough shape for their library endpoints that we can normalize here.
 """
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 import httpx
@@ -14,6 +14,23 @@ from app.models import Instance
 
 class ArrError(RuntimeError):
     pass
+
+
+class UnsupportedVersion(ArrError):
+    pass
+
+
+# Highest value (MB/min) each app's API accepts for a quality definition.
+SIZE_LIMITS = {"sonarr": 1000.0, "radarr": 2000.0}
+
+
+def is_supported(app_type: str, version: str) -> bool:
+    """Sonarr v5 moved size limits into quality profiles, which Calibrarr can't
+    write yet. An unreadable Sonarr version counts as unsupported."""
+    if app_type != "sonarr":
+        return True
+    major = str(version).split(".")[0]
+    return major.isdigit() and int(major) < 5
 
 
 def _parse_media_runtime_minutes(runtime_str) -> Optional[float]:
@@ -51,10 +68,12 @@ class FileRecord:
     season_number: Optional[int] = None   # set for Sonarr files only
     episode_number: Optional[int] = None  # first episode number, for multi-episode files
     video_codec: Optional[str] = None     # e.g. "x264", "x265", "AV1" — from mediaInfo
+    file_id: int = 0                      # Sonarr/Radarr file id
+    episodes: list = field(default_factory=list)  # [[number, title], ...] for Sonarr
 
     @property
     def bitrate_mb_per_min(self) -> Optional[float]:
-        if not self.runtime_minutes or self.runtime_minutes <= 0:
+        if self.size_bytes <= 0 or not self.runtime_minutes or self.runtime_minutes <= 0:
             return None
         return (self.size_bytes / (1024 * 1024)) / self.runtime_minutes
 
@@ -80,6 +99,16 @@ def test_connection(instance: Instance) -> str:
         raise ArrError(f"Could not reach {instance.name}: {e}") from e
 
 
+def ensure_supported(instance: Instance) -> None:
+    """Re-reads the app version and records it on `instance` (caller commits).
+    Raises UnsupportedVersion, so nothing is scanned or written."""
+    version = test_connection(instance)
+    instance.app_version = version
+    instance.unsupported = not is_supported(instance.type, version)
+    if instance.unsupported:
+        raise UnsupportedVersion(f"Sonarr {version} is not supported yet (v5 support is planned)")
+
+
 def get_quality_definitions(instance: Instance) -> list[dict]:
     with _client(instance) as c:
         r = c.get("/api/v3/qualitydefinition")
@@ -88,6 +117,7 @@ def get_quality_definitions(instance: Instance) -> list[dict]:
 
 
 def update_quality_definition(instance: Instance, definition: dict) -> None:
+    ensure_supported(instance)
     def_id = definition["id"]
     with _client(instance) as c:
         r = c.put(f"/api/v3/qualitydefinition/{def_id}", json=definition)
@@ -121,8 +151,6 @@ def get_files(instance: Instance) -> list[FileRecord]:
                 # metadata drift can differ meaningfully from the file itself.
                 actual_runtime = _parse_media_runtime_minutes((mf.get("mediaInfo") or {}).get("runTime"))
                 runtime = actual_runtime or (m.get("runtime") or 0)
-                if not runtime:
-                    continue
                 q = mf.get("quality", {}).get("quality", {})
                 codec = (mf.get("mediaInfo") or {}).get("videoCodec")
                 records.append(FileRecord(
@@ -133,6 +161,7 @@ def get_files(instance: Instance) -> list[FileRecord]:
                     quality_id=q.get("id", -1),
                     quality_name=q.get("name", "Unknown"),
                     video_codec=codec,
+                    file_id=mf.get("id", 0),
                 ))
         else:  # sonarr
             r = c.get("/api/v3/series")
@@ -153,30 +182,29 @@ def get_files(instance: Instance) -> list[FileRecord]:
                 # multi-episode files too, e.g. a S01E03-E04 combined release).
                 er = c.get("/api/v3/episode", params={"seriesId": series["id"]})
                 er.raise_for_status()
-                ep_numbers_by_file: dict[int, list[int]] = defaultdict(list)
+                episodes_by_file: dict[int, list[dict]] = defaultdict(list)
                 for ep in er.json():
                     efid = ep.get("episodeFileId")
-                    epnum = ep.get("episodeNumber")
-                    if efid and epnum is not None:
-                        ep_numbers_by_file[efid].append(epnum)
+                    if efid and ep.get("episodeNumber") is not None:
+                        episodes_by_file[efid].append(ep)
 
                 for ef in ep_files:
                     size = ef.get("size", 0)
-                    if not size:
-                        continue
+                    file_episodes = sorted(episodes_by_file.get(ef["id"], []), key=lambda e: e["episodeNumber"])
                     # Prefer this specific file's measured runtime over the
                     # series' nominal per-episode runtime — a double-length
                     # premiere/finale (common in anime) would otherwise get its
                     # bitrate computed against a runtime half of its real one,
                     # making it look like a huge file when it's actually normal.
                     actual_runtime = _parse_media_runtime_minutes((ef.get("mediaInfo") or {}).get("runTime"))
-                    runtime = actual_runtime or nominal_runtime
-                    if not runtime:
-                        continue
+                    # Without it, a multi-episode file needs every episode's
+                    # runtime added up, not just one.
+                    runtime = actual_runtime or sum(e.get("runtime") or nominal_runtime for e in file_episodes) \
+                        or nominal_runtime
                     q = ef.get("quality", {}).get("quality", {})
                     codec = (ef.get("mediaInfo") or {}).get("videoCodec")
                     season_num = ef.get("seasonNumber")
-                    ep_nums = sorted(ep_numbers_by_file.get(ef["id"], []))
+                    ep_nums = [e["episodeNumber"] for e in file_episodes]
                     if not ep_nums:
                         episode_label = "Episode ?"
                     elif len(ep_nums) == 1:
@@ -193,46 +221,8 @@ def get_files(instance: Instance) -> list[FileRecord]:
                         season_number=season_num,
                         episode_number=ep_nums[0] if ep_nums else None,
                         video_codec=codec,
+                        file_id=ef["id"],
+                        episodes=[[e["episodeNumber"], e.get("title") or f"Episode {e['episodeNumber']}"]
+                                  for e in file_episodes],
                     ))
     return records
-
-
-def get_show_tree(instance: Instance) -> list[dict]:
-    """Sonarr only: nested show -> season -> episode structure, for the
-    fold/expand media browser. Only includes episodes that currently have a
-    file (nothing to flag otherwise)."""
-    tree: list[dict] = []
-    with _client(instance) as c:
-        r = c.get("/api/v3/series")
-        r.raise_for_status()
-        for series in r.json():
-            er = c.get("/api/v3/episode", params={"seriesId": series["id"]})
-            er.raise_for_status()
-            episodes = er.json()
-            fr = c.get("/api/v3/episodefile", params={"seriesId": series["id"]})
-            fr.raise_for_status()
-            files_by_id = {f["id"]: f for f in fr.json()}
-
-            seasons: dict[int, list[dict]] = defaultdict(list)
-            for ep in episodes:
-                efid = ep.get("episodeFileId")
-                if not efid or efid not in files_by_id:
-                    continue
-                f = files_by_id[efid]
-                q = f.get("quality", {}).get("quality", {})
-                seasons[ep["seasonNumber"]].append({
-                    "episode_number": ep.get("episodeNumber"),
-                    "title": ep.get("title") or f"Episode {ep.get('episodeNumber')}",
-                    "size_bytes": f.get("size", 0),
-                    "quality_name": q.get("name", "Unknown"),
-                })
-            for eps in seasons.values():
-                eps.sort(key=lambda e: e["episode_number"] or 0)
-
-            tree.append({
-                "external_id": series["id"],
-                "title": series.get("title", "?"),
-                "year": series.get("year"),
-                "seasons": dict(sorted(seasons.items())),
-            })
-    return tree
